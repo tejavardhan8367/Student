@@ -16,17 +16,18 @@ function validateStudent(body) {
   return null;
 }
 
-// READ all students; optional ?search= term
+// READ all students for the logged-in user; optional ?search= term
 router.get("/", async (req, res, next) => {
   try {
     const search = String(req.query.search || "").trim();
-    const filter = search ? {
-      $or: [
+    const filter = { owner: req.user._id };
+    if (search) {
+      filter.$or = [
         { name: { $regex: search, $options: "i" } },
         { email: { $regex: search, $options: "i" } },
         { course: { $regex: search, $options: "i" } }
-      ]
-    } : {};
+      ];
+    }
     const students = await Student.find(filter).sort({ createdAt: -1 });
     res.json(students);
   } catch (error) { next(error); }
@@ -38,12 +39,16 @@ router.post("/", async (req, res, next) => {
     const validationError = validateStudent(req.body);
     if (validationError) return res.status(400).json({ message: validationError });
     const student = await Student.create({
-      name: req.body.name, email: req.body.email, course: req.body.course,
-      year: Number(req.body.year), phone: req.body.phone || ""
+      owner: req.user._id,
+      name: req.body.name,
+      email: req.body.email,
+      course: req.body.course,
+      year: Number(req.body.year),
+      phone: req.body.phone || ""
     });
     res.status(201).json(student);
   } catch (error) {
-    if (error.code === 11000) return res.status(409).json({ message: "A student with this email already exists." });
+    if (error.code === 11000) return res.status(409).json({ message: "A student with this email already exists in your account." });
     next(error);
   }
 });
@@ -54,15 +59,15 @@ router.put("/:id", async (req, res, next) => {
     if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ message: "Invalid student ID." });
     const validationError = validateStudent(req.body);
     if (validationError) return res.status(400).json({ message: validationError });
-    const student = await Student.findByIdAndUpdate(
-      req.params.id,
+    const student = await Student.findOneAndUpdate(
+      { _id: req.params.id, owner: req.user._id },
       { name: req.body.name, email: req.body.email, course: req.body.course, year: Number(req.body.year), phone: req.body.phone || "" },
       { new: true, runValidators: true }
     );
     if (!student) return res.status(404).json({ message: "Student not found." });
     res.json(student);
   } catch (error) {
-    if (error.code === 11000) return res.status(409).json({ message: "A student with this email already exists." });
+    if (error.code === 11000) return res.status(409).json({ message: "A student with this email already exists in your account." });
     next(error);
   }
 });
@@ -71,7 +76,7 @@ router.put("/:id", async (req, res, next) => {
 router.delete("/:id", async (req, res, next) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ message: "Invalid student ID." });
-    const student = await Student.findByIdAndDelete(req.params.id);
+    const student = await Student.findOneAndDelete({ _id: req.params.id, owner: req.user._id });
     if (!student) return res.status(404).json({ message: "Student not found." });
     res.json({ message: "Student deleted successfully." });
   } catch (error) { next(error); }
